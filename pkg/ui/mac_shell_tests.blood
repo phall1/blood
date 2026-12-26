@@ -2315,6 +2315,7 @@ test "a macOS window that nobody sees draws nothing, and wakes the app once it i
 #include <stdio.h>
 #include "ui_abi.h"
 #include "../ui_host_abi.h"
+#include "../ui_inbox.h"
 
 static bool g_seen = true;
 static NSWindowOcclusionState occlusion(id self, SEL cmd) {
@@ -2333,7 +2334,7 @@ static uint64_t wakes(uint64_t h) {
     HostEvent evs[64];
     uint64_t n = 0, got;
     while ((got = blood_ui_poll(h, 0uLL, evs, 64uLL)) > 0uLL) {
-        for (uint64_t i = 0; i < got; i++) n += evs[i].kind == 1u;
+        for (uint64_t i = 0; i < got; i++) n += evs[i].kind == UI_INBOX_EV_RESIZE;
     }
     return n;
 }
