@@ -1142,7 +1142,9 @@ test "button_from_mods, ev_needs_routes, and HostEvent keys/mods/text/right-butt
     assert ui.engine.button_from_mods(0u32) is .Left
     assert ui.engine.button_from_mods(1u32 << ui.engine.BUTTON_SHIFT) is .Right
     assert ui.engine.button_from_mods(2u32 << ui.engine.BUTTON_SHIFT) is .Middle
-    assert ui.engine.button_from_mods(3u32 << ui.engine.BUTTON_SHIFT) is .Left
+    assert ui.engine.button_from_mods(3u32 << ui.engine.BUTTON_SHIFT) is .Back
+    assert ui.engine.button_from_mods((4u32 << ui.engine.BUTTON_SHIFT) | 2u32) is .Forward
+    assert ui.engine.button_from_mods(5u32 << ui.engine.BUTTON_SHIFT) is .Left
     assert ui.engine.ev_needs_routes(host_ev(ui.engine.EV_MODS, 0u32, 0, 0, 0u64))
     assert !ui.engine.ev_needs_routes(host_ev(ui.engine.EV_DOWN, 0u32, 0, 0, 0u64))
 

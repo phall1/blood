@@ -134,6 +134,7 @@ typedef struct MacShell {
     // Main-thread-only: true while pointer hover last routed to a hosted sibling (latches one leave event).
     bool               pointer_on_sibling;
     // Drag owner latched at Left/Right/OtherMouseDown (main thread only): 0 none, 1 Blood, 2 hosted sibling.
+    // The side buttons share the middle one's.
     uint8_t            left_drag_owner;
     uint8_t            right_drag_owner;
     uint8_t            middle_drag_owner;
@@ -235,7 +236,7 @@ static UiShellWake     g_wake_pending = UI_SHELL_WAKE_INIT;
 
 _Static_assert((UI_COMMIT_COMPOSED & UI_MOD_REPEAT) == 0u, "UI_COMMIT_COMPOSED/UI_MOD_REPEAT overlap");
 _Static_assert((UI_BUTTON_MASK & (UI_MOD_CMD | UI_MOD_SHIFT | UI_MOD_OPT | UI_MOD_CTRL | UI_MOD_REPEAT)) == 0u, "UI_BUTTON_MASK/UI_MOD_* overlap");
-_Static_assert(((UI_BUTTON_MIDDLE << UI_BUTTON_SHIFT) & ~UI_BUTTON_MASK) == 0u, "UI_BUTTON_* range");
+_Static_assert(((UI_BUTTON_FORWARD << UI_BUTTON_SHIFT) & ~UI_BUTTON_MASK) == 0u, "UI_BUTTON_* range");
 
 static void finish_close_shell(MacShell *s);
 
@@ -1435,6 +1436,11 @@ static _Thread_local bool     tl_test_ime_skip_saw_repeat = false;
 
 static uint32_t translate_mods(NSEventModifierFlags flags);
 
+// AppKit numbers the middle, back and forward buttons as UI_BUTTON_* does; those past them are no button here.
+static bool other_button(NSEvent *e) {
+    return e.buttonNumber >= (NSInteger)UI_BUTTON_MIDDLE && e.buttonNumber <= (NSInteger)UI_BUTTON_FORWARD;
+}
+
 // Maps standard Edit menu responder actions to the EV_KEY chords Blood handles for keyboard
 // shortcuts (shared by action dispatch and NSUserInterfaceValidations).
 static bool ui_edit_action_key(SEL action, uint32_t *mods_out, int32_t *ch_out, int32_t *kc_out) {
@@ -1535,7 +1541,7 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
     [super rightMouseDown:e];
 }
 - (void)otherMouseDown:(NSEvent *)e {
-    if (e.buttonNumber == 2) [self pushNonPanelMouseDown:e button:UI_BUTTON_MIDDLE];
+    if (other_button(e)) [self pushNonPanelMouseDown:e button:(uint32_t)e.buttonNumber];
     [super otherMouseDown:e];
 }
 
@@ -1557,7 +1563,7 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
     (void)e;
     BORROW_SHELL(s, self.shellHandle);
     if (!s) return;
-    if (s->left_drag_owner != 0u || s->right_drag_owner != 0u || s->middle_drag_owner != 0u || ([NSEvent pressedMouseButtons] & 7u) != 0u) return;
+    if (s->left_drag_owner != 0u || s->right_drag_owner != 0u || s->middle_drag_owner != 0u || ([NSEvent pressedMouseButtons] & 31u) != 0u) return;
     inbox_push(s, (HostEvent){ .kind = 3u, .a = -16, .b = -16, .t_ns = shell_now_ns(s) });
     post_wakeup_event();
 }
@@ -3261,16 +3267,16 @@ static uint64_t blood_ui_poll_impl(
                     double inv_ui = (dst->ui_scale > 0.0f) ? (1.0 / (double)dst->ui_scale) : 1.0;
                     bool has_sibling = shell_has_sibling_above_metal(dst);
                     bool overlay_active = dst->overlay_metal_view && !dst->overlay_metal_view.isHidden;
-                    bool is_middle_ev = (t == NSEventTypeOtherMouseDown || t == NSEventTypeOtherMouseUp || t == NSEventTypeOtherMouseDragged)
-                        && e.buttonNumber == 2;
+                    bool is_other_ev = (t == NSEventTypeOtherMouseDown || t == NSEventTypeOtherMouseUp || t == NSEventTypeOtherMouseDragged)
+                        && other_button(e);
                     bool is_btn_drag = (t == NSEventTypeLeftMouseDragged || t == NSEventTypeRightMouseDragged
-                        || (is_middle_ev && t == NSEventTypeOtherMouseDragged));
+                        || (is_other_ev && t == NSEventTypeOtherMouseDragged));
                     bool is_btn_down = (t == NSEventTypeLeftMouseDown || t == NSEventTypeRightMouseDown
-                        || (is_middle_ev && t == NSEventTypeOtherMouseDown));
+                        || (is_other_ev && t == NSEventTypeOtherMouseDown));
                     bool is_btn_up = (t == NSEventTypeLeftMouseUp || t == NSEventTypeRightMouseUp
-                        || (is_middle_ev && t == NSEventTypeOtherMouseUp));
+                        || (is_other_ev && t == NSEventTypeOtherMouseUp));
                     bool is_extra_mouse = (t == NSEventTypeOtherMouseDown || t == NSEventTypeOtherMouseUp || t == NSEventTypeOtherMouseDragged)
-                        && !is_middle_ev;
+                        && !is_other_ev;
                     if (t == NSEventTypeMouseMoved || is_btn_drag) {
                         uint8_t *owner_ptr = NULL;
                         NSView *__strong *sib_ptr = NULL;
@@ -3345,7 +3351,7 @@ static uint64_t blood_ui_poll_impl(
                         }
                     } else if (is_btn_down) {
                         uint32_t btn = (t == NSEventTypeLeftMouseDown) ? UI_BUTTON_LEFT
-                            : (t == NSEventTypeRightMouseDown ? UI_BUTTON_RIGHT : UI_BUTTON_MIDDLE);
+                            : (t == NSEventTypeRightMouseDown ? UI_BUTTON_RIGHT : (uint32_t)e.buttonNumber);
                         uint8_t *owner_ptr = (btn == UI_BUTTON_LEFT) ? &dst->left_drag_owner
                             : (btn == UI_BUTTON_RIGHT ? &dst->right_drag_owner : &dst->middle_drag_owner);
                         NSView *__strong *sib_ptr = (btn == UI_BUTTON_LEFT) ? &dst->left_drag_sibling
@@ -3397,7 +3403,7 @@ static uint64_t blood_ui_poll_impl(
                         }
                     } else if (is_btn_up) {
                         uint32_t btn = (t == NSEventTypeLeftMouseUp) ? UI_BUTTON_LEFT
-                            : (t == NSEventTypeRightMouseUp ? UI_BUTTON_RIGHT : UI_BUTTON_MIDDLE);
+                            : (t == NSEventTypeRightMouseUp ? UI_BUTTON_RIGHT : (uint32_t)e.buttonNumber);
                         uint8_t *owner_ptr = (btn == UI_BUTTON_LEFT) ? &dst->left_drag_owner
                             : (btn == UI_BUTTON_RIGHT ? &dst->right_drag_owner : &dst->middle_drag_owner);
                         NSView *__strong *sib_ptr = (btn == UI_BUTTON_LEFT) ? &dst->left_drag_sibling
@@ -3421,7 +3427,7 @@ static uint64_t blood_ui_poll_impl(
                                 inbox_push(dst, (HostEvent){ .kind = 5u, .mods = translate_mods(e.modifierFlags) | (btn << UI_BUTTON_SHIFT), .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
                                 if (!NSPointInRect(pt, dst->metal_view.bounds)) {
                                     if (dst->left_drag_owner == 0u && dst->right_drag_owner == 0u && dst->middle_drag_owner == 0u
-                                        && ([NSEvent pressedMouseButtons] & 7u) == 0u) {
+                                        && ([NSEvent pressedMouseButtons] & 31u) == 0u) {
                                         inbox_push(dst, (HostEvent){ .kind = 3u, .a = -16, .b = -16, .t_ns = ts });
                                     }
                                 } else {

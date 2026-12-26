@@ -693,6 +693,8 @@ static inline bool wayland_button_code(uint32_t button, uint32_t *out) {
         case 0x110u: *out = UI_BUTTON_LEFT; return true;
         case 0x111u: *out = UI_BUTTON_RIGHT; return true;
         case 0x112u: *out = UI_BUTTON_MIDDLE; return true;
+        case 0x113u: case 0x116u: *out = UI_BUTTON_BACK; return true;    // BTN_SIDE, BTN_BACK
+        case 0x114u: case 0x115u: *out = UI_BUTTON_FORWARD; return true; // BTN_EXTRA, BTN_FORWARD
         default: return false;
     }
 }

@@ -8663,7 +8663,7 @@ int main(void) {
 }
 
 test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits and push_point carries them with modifiers" {
-    assert ui.engine.BUTTON_SHIFT == 16u32 && ui.engine.BUTTON_MASK == 0x00030000u32
+    assert ui.engine.BUTTON_SHIFT == 16u32 && ui.engine.BUTTON_MASK == 0x00070000u32
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let abi: str = std.sys.Fs.read_text("pkg/ui/ui_host_abi.h")?
         let sh_h: str = std.sys.Fs.read_text("pkg/ui/linux/shell_linux.h")?
@@ -8675,7 +8675,7 @@ test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits a
             "#define UI_BUTTON_RIGHT   1u",
             "#define UI_BUTTON_MIDDLE  2u",
             "#define UI_BUTTON_SHIFT   16u",
-            "#define UI_BUTTON_MASK    0x00030000u",
+            "#define UI_BUTTON_MASK    0x00070000u",
         ] { assert abi.contains(row) }
         assert sh_h.contains("UI_LINUX_INTERNAL void     push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt);")
         for row in [
@@ -8716,11 +8716,11 @@ _Static_assert(UI_BUTTON_LEFT == 0u, "UI_BUTTON_LEFT");
 _Static_assert(UI_BUTTON_RIGHT == 1u, "UI_BUTTON_RIGHT");
 _Static_assert(UI_BUTTON_MIDDLE == 2u, "UI_BUTTON_MIDDLE");
 _Static_assert(UI_BUTTON_SHIFT == 16u, "UI_BUTTON_SHIFT");
-_Static_assert(UI_BUTTON_MASK == 0x00030000u, "UI_BUTTON_MASK");
+_Static_assert(UI_BUTTON_MASK == 0x00070000u, "UI_BUTTON_MASK");
 _Static_assert((UI_BUTTON_LEFT << UI_BUTTON_SHIFT) == 0u, "left bits");
 _Static_assert((UI_BUTTON_RIGHT << UI_BUTTON_SHIFT) == 0x00010000u, "right bits");
 _Static_assert((UI_BUTTON_MIDDLE << UI_BUTTON_SHIFT) == 0x00020000u, "middle bits");
-_Static_assert(((UI_BUTTON_MIDDLE << UI_BUTTON_SHIFT) & ~UI_BUTTON_MASK) == 0u, "range");
+_Static_assert(((UI_BUTTON_FORWARD << UI_BUTTON_SHIFT) & ~UI_BUTTON_MASK) == 0u, "range");
 
 "##
         c_src.push(wl_helper)
@@ -8732,13 +8732,19 @@ int main(void) {
     if (!wayland_button_code(0x110u, &out) || out != UI_BUTTON_LEFT) return 1;
     if (!wayland_button_code(0x111u, &out) || out != UI_BUTTON_RIGHT) return 2;
     if (!wayland_button_code(0x112u, &out) || out != UI_BUTTON_MIDDLE) return 3;
-    if (wayland_button_code(0x113u, &out)) return 4;
+    if (!wayland_button_code(0x113u, &out) || out != UI_BUTTON_BACK) return 4;
+    if (!wayland_button_code(0x116u, &out) || out != UI_BUTTON_BACK) return 6;
+    if (!wayland_button_code(0x114u, &out) || out != UI_BUTTON_FORWARD) return 7;
+    if (!wayland_button_code(0x115u, &out) || out != UI_BUTTON_FORWARD) return 8;
+    if (wayland_button_code(0x117u, &out)) return 9;
     if (wayland_button_code(0x100u, &out)) return 5;
-    for (uint8_t d = 0u; d <= 5u; d++) {
+    for (uint8_t d = 0u; d <= 10u; d++) {
         bool ok = x11_button_code(d, &out);
         if (d == 1u) { if (!ok || out != UI_BUTTON_LEFT) return 10 + (int)d; }
         else if (d == 2u) { if (!ok || out != UI_BUTTON_MIDDLE) return 10 + (int)d; }
         else if (d == 3u) { if (!ok || out != UI_BUTTON_RIGHT) return 10 + (int)d; }
+        else if (d == 8u) { if (!ok || out != UI_BUTTON_BACK) return 10 + (int)d; }
+        else if (d == 9u) { if (!ok || out != UI_BUTTON_FORWARD) return 10 + (int)d; }
         else if (ok) return 10 + (int)d;
     }
     return 0;

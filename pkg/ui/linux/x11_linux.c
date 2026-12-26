@@ -1276,6 +1276,8 @@ static inline bool x11_button_code(uint8_t detail, uint32_t *out) {
         case 1u: *out = UI_BUTTON_LEFT; return true;
         case 3u: *out = UI_BUTTON_RIGHT; return true;
         case 2u: *out = UI_BUTTON_MIDDLE; return true;
+        case 8u: *out = UI_BUTTON_BACK; return true;
+        case 9u: *out = UI_BUTTON_FORWARD; return true;
         default: return false;
     }
 }

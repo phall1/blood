@@ -590,11 +590,14 @@ priv fn in_make_key_event(key: vt.Key, mods: vt.KeyMods, action: vt.KeyAction, t
     }
 }
 
+/// Programs know Back and Forward as the 8th and 9th button.
 priv fn in_mouse_button(mods: u32) -> vt.MouseButton {
     match ui.engine.button_from_mods(mods) {
         .Right => vt.MouseButton.Right,
         .Middle => vt.MouseButton.Middle,
         .Left => vt.MouseButton.Left,
+        .Back => vt.MouseButton.Extra(0u8),
+        .Forward => vt.MouseButton.Extra(1u8),
     }
 }
 
