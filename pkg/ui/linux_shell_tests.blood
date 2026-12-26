@@ -5931,6 +5931,48 @@ int main(void) {
     }
 }
 
+test "a Linux window makes a pipeline when something is first drawn with it, and once" {
+    if std.os.target_os() != 0 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        let probe = r##"#define _POSIX_C_SOURCE 200809L
+#include <assert.h>
+#include <webgpu/webgpu.h>
+
+static int made;
+static WGPURenderPipeline count_pipeline(WGPUDevice d, const WGPURenderPipelineDescriptor *desc) {
+    made++;
+    return wgpuDeviceCreateRenderPipeline(d, desc);
+}
+#define wgpuDeviceCreateRenderPipeline count_pipeline
+#include "pkg/ui/linux/wgpu_linux.c"
+
+static void frame(UiGpu *g, uint32_t tris, uint32_t strokes) {
+    static const TriInst tri = { 0 };
+    static const StrokeInst stroke = { 0 };
+    static const ClipRect all = { 0 }; // What names no clip of the frame is left out.
+    assert(ui_gpu_render_scene(g, &tri, tris, NULL, 0, NULL, 0, NULL, 0, &stroke, strokes, NULL, 0, &all, 1, 0.0f) > 0);
+}
+
+int main(void) {
+    UiGpu *g = ui_gpu_create(NULL, 32, 16, 1.0f);
+    assert(g);
+    frame(g, 0, 0);
+    int at_start = made;
+    frame(g, 1, 0);
+    assert(made == at_start + 1);
+    frame(g, 1, 1);
+    assert(made == at_start + 2);
+    frame(g, 1, 1);
+    assert(made == at_start + 2);
+    ui_gpu_destroy(g);
+    return 0;
+}
+"##
+        let .Some(ran) = run_gpu_probe(probe)? else { return }
+        assert ran.status is .Code(0)
+    }
+}
+
 test "opening a Linux window with no Vulkan adapter returns NULL before creating a surface" {
     if std.os.target_os() != 0 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
