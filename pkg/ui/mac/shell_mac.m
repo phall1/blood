@@ -166,6 +166,8 @@ typedef struct MacShell {
     uint32_t           h_pt;
     // The leading width the vibrancy view covers, as the last present asked.
     float              side_w;
+    // Nobody can see the window, and a frame was skipped for it since.
+    _Atomic bool       unseen, frame_skipped;
 
     pthread_mutex_t    mu;
     // Serializes a11y readers/update/announce against adopt; lock order is always a11y_mu -> s->mu.
@@ -917,6 +919,11 @@ static void on_icon_ready(void *ctx) {
     }
     pthread_mutex_unlock(&s->mu);
     if (wake && !tl_live_poll.in_appkit_send) post_wakeup_event();
+}
+
+// Whether a frame would be for nobody. A window that is not shown yet draws the frame it opens with.
+static bool shell_frame_unseen(MacShell *s) {
+    return !s->headless && ui_shell_core_is_visible(&s->core) && atomic_load_explicit(&s->unseen, memory_order_acquire);
 }
 
 static void on_shader_ready(void *ctx) {
@@ -2274,6 +2281,15 @@ static void notify_fullscreen_transition_failed(uint64_t handle, NSWindow *windo
     notify_fullscreen_transition_failed(
         self.shellHandle, window, @UI_MAC_WINDOW_DID_FAIL_TO_EXIT_FULLSCREEN_NOTIFICATION
     );
+}
+// Tells whether any of the window can be seen: it may be in the Dock, behind others or on another desktop.
+- (void)windowDidChangeOcclusionState:(NSNotification *)n {
+    NSWindow *win = n.object;
+    bool seen = (win.occlusionState & NSWindowOcclusionStateVisible) != 0;
+    BORROW_SHELL(s, self.shellHandle);
+    if (!s) return;
+    atomic_store_explicit(&s->unseen, !seen, memory_order_release);
+    if (seen && atomic_exchange_explicit(&s->frame_skipped, false, memory_order_acq_rel)) on_icon_ready(s);
 }
 - (void)windowDidResignKey:(NSNotification *)n {
     (void)n;
@@ -3767,6 +3783,12 @@ uint64_t blood_ui_present_frame(
     bool caller_sync_tx = ((flags & UI_PRESENT_SYNC_TX) != 0) && on_main;
 
     if (!offscreen_only) set_display_link_active(s, any_active);
+    if (!offscreen_only && shell_frame_unseen(s)) {
+        atomic_store_explicit(&s->frame_skipped, true, memory_order_release);
+        // It may have come into sight just now, and then nobody else asks for this frame.
+        if (shell_frame_unseen(s)) return 0;
+        atomic_store_explicit(&s->frame_skipped, false, memory_order_release);
+    }
 
     uint32_t qn = (uint32_t)(quad_count < UINT32_MAX ? quad_count : UINT32_MAX);
     uint32_t tn = (uint32_t)(tri_count < UINT32_MAX ? tri_count : UINT32_MAX);

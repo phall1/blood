@@ -2303,6 +2303,89 @@ int main(void) {
     }
 }
 
+test "a macOS window that nobody sees draws nothing, and wakes the app once it is seen again" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        let td = std.r#test.TempDir.with_prefix("ui_mac_unseen")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let src: str = td.join("unseen.m")?
+        let bin: str = td.join("unseen.bin")?
+        let probe: str = r##"#import <AppKit/AppKit.h>
+#import <objc/runtime.h>
+#include <stdio.h>
+#include "ui_abi.h"
+#include "../ui_host_abi.h"
+
+static bool g_seen = true;
+static NSWindowOcclusionState occlusion(id self, SEL cmd) {
+    (void)self; (void)cmd;
+    return g_seen ? NSWindowOcclusionStateVisible : 0;
+}
+static void sees(NSWindow *win, bool seen) {
+    g_seen = seen;
+    NSNotification *n = [NSNotification notificationWithName:NSWindowDidChangeOcclusionStateNotification object:win];
+    [win.delegate windowDidChangeOcclusionState:n];
+}
+static bool draws(uint64_t h) {
+    return blood_ui_present_frame(h, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, 0, 0) != 0;
+}
+static uint64_t wakes(uint64_t h) {
+    HostEvent evs[64];
+    uint64_t n = 0, got;
+    while ((got = blood_ui_poll(h, 0uLL, evs, 64uLL)) > 0uLL) {
+        for (uint64_t i = 0; i < got; i++) n += evs[i].kind == 1u;
+    }
+    return n;
+}
+
+int main(void) {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        method_setImplementation(class_getInstanceMethod([NSWindow class], @selector(occlusionState)), (IMP)occlusion);
+        uint64_t h = blood_ui_open(96u, 64u, (const uint8_t *)"unseen", 6u, UI_WINDOW_STANDARD | UI_WINDOW_SCALE_1X);
+        if (!h) return 1;
+        blood_ui_set_visible(h, 1u);
+        NSWindow *win = NSApp.windows.lastObject;
+        if (!win) return 2;
+        sees(win, true);
+        if (!draws(h)) return 3;
+        (void)wakes(h);
+        sees(win, false);
+        if (draws(h)) return 4;
+        if (wakes(h) != 0u) return 5;
+        sees(win, true);
+        if (wakes(h) == 0u) return 6;
+        if (!draws(h)) return 7;
+        // Without a skipped frame nothing has to be drawn again.
+        (void)wakes(h);
+        sees(win, false);
+        sees(win, true);
+        if (wakes(h) != 0u) return 8;
+        blood_ui_close(h);
+        printf("unseen_mac=1\n");
+    }
+    return 0;
+}
+"##
+        std.sys.write_text(src, probe)?
+        let cmd = std.sys.command("xcrun")
+        for a in [
+            "clang", "-std=c23", "-fobjc-arc", "-Wall", "-Wextra", "-Wshadow", "-Werror", "-DUI_METAL_TEST",
+            "-Ipkg/ui/mac", "-Ipkg/ui",
+            src.clone(), "pkg/ui/mac/shell_mac.m", "pkg/ui/mac/metal_mac.m", "pkg/ui/mac/a11y_mac.m",
+            "-framework", "Cocoa", "-framework", "Metal", "-framework", "QuartzCore", "-framework", "CoreText",
+            "-framework", "ImageIO", "-framework", "UniformTypeIdentifiers", "-framework", "Carbon",
+            "-framework", "CoreVideo", "-framework", "IOSurface", "-o", bin.clone(),
+        ] { std.sys.arg(mut cmd, a) }
+        let built = std.sys.Process.run_status(cmd)?
+        assert built.status is std.sys.Exit.Code { code: 0 }
+        let out = std.sys.Process.run_status(std.sys.command(bin))?
+        assert out.stdout.contains("unseen_mac=1")
+        assert out.status is std.sys.Exit.Code { code: 0 }
+    }
+}
+
 test "macOS set_panel_origin rejects off-screen origins without mutating stored origin" {
     if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
